@@ -6,6 +6,7 @@ const axios = require('axios');
 const bodyParser = require('body-parser');
 const crypto = require('crypto');
 const fs = require('fs');
+const { pipeline } = require('stream');
 const path = require('path');
 const { buildApk, isAvailable: isApkBuilderAvailable } = require('./apk-builder');
 const tvbox = require('./tvbox');
@@ -825,11 +826,21 @@ app.get('/api/config', (req, res) => {
     });
 });
 
+// .pipe() does not forward errors; an unreadable or vanished file would otherwise
+// emit an unhandled 'error' and exit the process.
+function sendFileStreamError(res) {
+    return err => {
+        if (!err) return;
+        if (!res.headersSent) res.status(500).end();
+        else res.destroy();
+    };
+}
+
 app.get('/api/app/icon', (req, res) => {
     if (!fs.existsSync(APP_ICON_FILE)) return res.status(404).end();
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.type('png');
-    fs.createReadStream(APP_ICON_FILE).pipe(res);
+    pipeline(fs.createReadStream(APP_ICON_FILE), res, sendFileStreamError(res));
 });
 
 app.get('/api/app/download', (req, res) => {
@@ -844,7 +855,7 @@ app.get('/api/app/download', (req, res) => {
     res.setHeader('Content-Length', String(stat.size));
     res.setHeader('Content-Disposition', `attachment; filename="${asciiName}.apk"; filename*=UTF-8''${encodeURIComponent(displayName + '.apk')}`);
     res.setHeader('Cache-Control', 'no-store');
-    fs.createReadStream(APP_APK_FILE).pipe(res);
+    pipeline(fs.createReadStream(APP_APK_FILE), res, sendFileStreamError(res));
 });
 
 app.get('/api/sites', (req, res) => {
